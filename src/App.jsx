@@ -4,6 +4,8 @@ import { jobs } from './data/jobs'
 
 const SAVED_STORAGE_KEY = 'job-tracker-saved-ids'
 const PREFERENCES_STORAGE_KEY = 'jobTrackerPreferences'
+const STATUS_STORAGE_KEY = 'jobTrackerStatus'
+const STATUS_UPDATES_STORAGE_KEY = 'jobTrackerStatusUpdates'
 
 const defaultPreferences = {
   roleKeywords: '',
@@ -21,6 +23,8 @@ const navItems = [
   { label: 'Settings', to: '/settings' },
   { label: 'Proof', to: '/proof' },
 ]
+
+const statusOptions = ['Not Applied', 'Applied', 'Rejected', 'Selected']
 
 function loadSavedIds() {
   try {
@@ -68,6 +72,42 @@ function loadPreferences() {
   }
 }
 
+function loadStatusMap() {
+  try {
+    const raw = localStorage.getItem(STATUS_STORAGE_KEY)
+    if (!raw) {
+      return {}
+    }
+
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') {
+      return {}
+    }
+
+    return parsed
+  } catch {
+    return {}
+  }
+}
+
+function loadStatusUpdates() {
+  try {
+    const raw = localStorage.getItem(STATUS_UPDATES_STORAGE_KEY)
+    if (!raw) {
+      return []
+    }
+
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) {
+      return []
+    }
+
+    return parsed
+  } catch {
+    return []
+  }
+}
+
 function splitCsv(value) {
   return value
     .split(',')
@@ -95,6 +135,10 @@ function postedLabel(days) {
   }
 
   return `${days} days ago`
+}
+
+function getJobStatus(statusMap, jobId) {
+  return statusMap[jobId] || 'Not Applied'
 }
 
 function extractSalaryValue(range) {
@@ -238,7 +282,23 @@ function scoreClass(score) {
   return 'score-low'
 }
 
-const JobCard = memo(function JobCard({ job, matchScore, isSaved, onSaveToggle, onView }) {
+function jobStatusBadgeClass(status) {
+  if (status === 'Applied') {
+    return 'job-status-applied'
+  }
+
+  if (status === 'Rejected') {
+    return 'job-status-rejected'
+  }
+
+  if (status === 'Selected') {
+    return 'job-status-selected'
+  }
+
+  return 'job-status-neutral'
+}
+
+const JobCard = memo(function JobCard({ job, matchScore, isSaved, status, onSaveToggle, onView, onStatusChange }) {
   return (
     <article className="job-card">
       <div className="job-head">
@@ -249,6 +309,7 @@ const JobCard = memo(function JobCard({ job, matchScore, isSaved, onSaveToggle, 
         <div className="badge-stack">
           <span className="source-badge">{job.source}</span>
           <span className={`match-badge ${scoreClass(matchScore)}`}>{matchScore}% Match</span>
+          <span className={`status-badge ${jobStatusBadgeClass(status)}`}>{status}</span>
         </div>
       </div>
 
@@ -267,6 +328,19 @@ const JobCard = memo(function JobCard({ job, matchScore, isSaved, onSaveToggle, 
         <a className="action-btn primary" href={job.applyUrl} target="_blank" rel="noreferrer noopener">
           Apply
         </a>
+      </div>
+
+      <div className="status-group" role="group" aria-label="Application status">
+        {statusOptions.map((option) => (
+          <button
+            key={option}
+            type="button"
+            className={option === status ? 'status-btn active' : 'status-btn'}
+            onClick={() => onStatusChange(job.id, option)}
+          >
+            {option}
+          </button>
+        ))}
       </div>
     </article>
   )
@@ -456,12 +530,13 @@ function SettingsPage({ preferences, onSave }) {
   )
 }
 
-function DashboardPage({ savedIds, onSaveToggle, preferences }) {
+function DashboardPage({ savedIds, onSaveToggle, preferences, jobStatusMap, onStatusChange }) {
   const [keyword, setKeyword] = useState('')
   const [location, setLocation] = useState('All')
   const [mode, setMode] = useState('All')
   const [experience, setExperience] = useState('All')
   const [source, setSource] = useState('All')
+  const [statusFilter, setStatusFilter] = useState('All')
   const [sort, setSort] = useState('Latest')
   const [showOnlyMatches, setShowOnlyMatches] = useState(false)
   const [selectedJob, setSelectedJob] = useState(null)
@@ -490,6 +565,7 @@ function DashboardPage({ savedIds, onSaveToggle, preferences }) {
       const matchesMode = mode === 'All' || job.mode === mode
       const matchesExperience = experience === 'All' || job.experience === experience
       const matchesSource = source === 'All' || job.source === source
+      const matchesStatus = statusFilter === 'All' || getJobStatus(jobStatusMap, job.id) === statusFilter
       const matchesThreshold = !showOnlyMatches || job.matchScore >= preferences.minMatchScore
 
       return (
@@ -498,6 +574,7 @@ function DashboardPage({ savedIds, onSaveToggle, preferences }) {
         matchesMode &&
         matchesExperience &&
         matchesSource &&
+        matchesStatus &&
         matchesThreshold
       )
     })
@@ -511,7 +588,19 @@ function DashboardPage({ savedIds, onSaveToggle, preferences }) {
     }
 
     return [...next].sort((a, b) => a.postedDaysAgo - b.postedDaysAgo)
-  }, [keyword, location, mode, experience, source, sort, showOnlyMatches, scoredJobs, preferences.minMatchScore])
+  }, [
+    keyword,
+    location,
+    mode,
+    experience,
+    source,
+    statusFilter,
+    sort,
+    showOnlyMatches,
+    scoredJobs,
+    preferences.minMatchScore,
+    jobStatusMap,
+  ])
 
   return (
     <section className="panel dashboard-panel">
@@ -580,6 +669,17 @@ function DashboardPage({ savedIds, onSaveToggle, preferences }) {
             <option>Salary</option>
           </select>
         </label>
+        <label className="filter-field" htmlFor="status-filter">
+          <span>Status</span>
+          <select id="status-filter" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+            <option value="All">All</option>
+            {statusOptions.map((statusOption) => (
+              <option key={statusOption} value={statusOption}>
+                {statusOption}
+              </option>
+            ))}
+          </select>
+        </label>
       </section>
 
       <label className="inline-check toggle-row" htmlFor="show-only-matches">
@@ -599,8 +699,10 @@ function DashboardPage({ savedIds, onSaveToggle, preferences }) {
             job={job}
             matchScore={job.matchScore}
             isSaved={savedIds.includes(job.id)}
+            status={getJobStatus(jobStatusMap, job.id)}
             onSaveToggle={onSaveToggle}
             onView={setSelectedJob}
+            onStatusChange={onStatusChange}
           />
         ))}
       </section>
@@ -616,7 +718,7 @@ function DashboardPage({ savedIds, onSaveToggle, preferences }) {
   )
 }
 
-function SavedPage({ savedIds, onSaveToggle, preferences }) {
+function SavedPage({ savedIds, onSaveToggle, preferences, jobStatusMap, onStatusChange }) {
   const [selectedJob, setSelectedJob] = useState(null)
 
   const savedJobs = useMemo(() => {
@@ -647,8 +749,10 @@ function SavedPage({ savedIds, onSaveToggle, preferences }) {
             job={job}
             matchScore={job.matchScore}
             isSaved
+            status={getJobStatus(jobStatusMap, job.id)}
             onSaveToggle={onSaveToggle}
             onView={setSelectedJob}
+            onStatusChange={onStatusChange}
           />
         ))}
       </section>
@@ -657,7 +761,7 @@ function SavedPage({ savedIds, onSaveToggle, preferences }) {
   )
 }
 
-function DigestPage({ preferences }) {
+function DigestPage({ preferences, statusUpdates }) {
   const [digestState, setDigestState] = useState(() => loadTodayDigest())
 
   const hasPreferences = useMemo(() => hasUserPreferences(preferences), [preferences])
@@ -667,6 +771,17 @@ function DigestPage({ preferences }) {
   }, [preferences])
 
   const { date: digestDate, jobs: digestJobs, isGenerated, statusMessage } = digestState
+  const recentStatusUpdates = useMemo(() => {
+    const recent = [...statusUpdates].slice(-8).reverse()
+    return recent.map((entry) => {
+      const job = jobs.find((item) => item.id === entry.jobId)
+      return {
+        ...entry,
+        title: job?.title ?? 'Unknown Role',
+        company: job?.company ?? 'Unknown Company',
+      }
+    })
+  }, [statusUpdates])
 
   function generateDigest() {
     const dateString = todayDateString()
@@ -796,6 +911,25 @@ function DigestPage({ preferences }) {
           </footer>
         </section>
       ) : null}
+
+      <section className="digest-updates">
+        <h2>Recent Status Updates</h2>
+        {recentStatusUpdates.length === 0 ? (
+          <p>No recent status updates.</p>
+        ) : (
+          <div className="digest-updates-list">
+            {recentStatusUpdates.map((entry) => (
+              <article key={`${entry.jobId}-${entry.changedAt}`} className="digest-update-item">
+                <p>
+                  <strong>{entry.title}</strong> | {entry.company}
+                </p>
+                <p>Status: {entry.status}</p>
+                <p>Date changed: {entry.changedAt}</p>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
     </section>
   )
 }
@@ -812,6 +946,9 @@ function ProofPage() {
 export default function App() {
   const [savedIds, setSavedIds] = useState(() => loadSavedIds())
   const [preferences, setPreferences] = useState(() => loadPreferences())
+  const [jobStatusMap, setJobStatusMap] = useState(() => loadStatusMap())
+  const [statusUpdates, setStatusUpdates] = useState(() => loadStatusUpdates())
+  const [toastMessage, setToastMessage] = useState('')
 
   useEffect(() => {
     localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(savedIds))
@@ -820,6 +957,23 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences))
   }, [preferences])
+
+  useEffect(() => {
+    localStorage.setItem(STATUS_STORAGE_KEY, JSON.stringify(jobStatusMap))
+  }, [jobStatusMap])
+
+  useEffect(() => {
+    localStorage.setItem(STATUS_UPDATES_STORAGE_KEY, JSON.stringify(statusUpdates))
+  }, [statusUpdates])
+
+  useEffect(() => {
+    if (!toastMessage) {
+      return undefined
+    }
+
+    const timeout = setTimeout(() => setToastMessage(''), 2200)
+    return () => clearTimeout(timeout)
+  }, [toastMessage])
 
   function handleSaveToggle(id) {
     setSavedIds((prev) => {
@@ -831,22 +985,64 @@ export default function App() {
     })
   }
 
+  function handleStatusChange(jobId, status) {
+    const currentStatus = getJobStatus(jobStatusMap, jobId)
+    if (currentStatus === status) {
+      return
+    }
+
+    setJobStatusMap((prev) => ({
+      ...prev,
+      [jobId]: status,
+    }))
+
+    setStatusUpdates((prev) => [
+      ...prev,
+      {
+        jobId,
+        status,
+        changedAt: new Date().toLocaleString(),
+      },
+    ])
+
+    if (status === 'Applied' || status === 'Rejected' || status === 'Selected') {
+      setToastMessage(`Status updated: ${status}`)
+    }
+  }
+
   return (
     <Layout>
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route
           path="/dashboard"
-          element={<DashboardPage savedIds={savedIds} onSaveToggle={handleSaveToggle} preferences={preferences} />}
+          element={
+            <DashboardPage
+              savedIds={savedIds}
+              onSaveToggle={handleSaveToggle}
+              preferences={preferences}
+              jobStatusMap={jobStatusMap}
+              onStatusChange={handleStatusChange}
+            />
+          }
         />
         <Route path="/settings" element={<SettingsPage preferences={preferences} onSave={setPreferences} />} />
         <Route
           path="/saved"
-          element={<SavedPage savedIds={savedIds} onSaveToggle={handleSaveToggle} preferences={preferences} />}
+          element={
+            <SavedPage
+              savedIds={savedIds}
+              onSaveToggle={handleSaveToggle}
+              preferences={preferences}
+              jobStatusMap={jobStatusMap}
+              onStatusChange={handleStatusChange}
+            />
+          }
         />
-        <Route path="/digest" element={<DigestPage preferences={preferences} />} />
+        <Route path="/digest" element={<DigestPage preferences={preferences} statusUpdates={statusUpdates} />} />
         <Route path="/proof" element={<ProofPage />} />
       </Routes>
+      {toastMessage ? <div className="toast">{toastMessage}</div> : null}
     </Layout>
   )
 }
