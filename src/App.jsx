@@ -75,6 +75,16 @@ function splitCsv(value) {
     .filter(Boolean)
 }
 
+function hasUserPreferences(preferences) {
+  return (
+    preferences.roleKeywords.trim() !== '' ||
+    preferences.preferredLocations.length > 0 ||
+    preferences.preferredMode.length > 0 ||
+    preferences.experienceLevel !== '' ||
+    preferences.skills.trim() !== ''
+  )
+}
+
 function postedLabel(days) {
   if (days === 0) {
     return 'Today'
@@ -99,6 +109,74 @@ function extractSalaryValue(range) {
   }
 
   return 0
+}
+
+function todayDateString() {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function digestStorageKey(dateString) {
+  return `jobTrackerDigest_${dateString}`
+}
+
+function loadTodayDigest() {
+  const dateString = todayDateString()
+  const key = digestStorageKey(dateString)
+  const raw = localStorage.getItem(key)
+
+  if (!raw) {
+    return {
+      date: dateString,
+      jobs: [],
+      isGenerated: false,
+      statusMessage: '',
+    }
+  }
+
+  try {
+    const parsed = JSON.parse(raw)
+    if (parsed && Array.isArray(parsed.jobs)) {
+      return {
+        date: parsed.date ?? dateString,
+        jobs: parsed.jobs,
+        isGenerated: true,
+        statusMessage: 'Loaded existing digest for today.',
+      }
+    }
+  } catch {
+    // Ignore parse failures and return empty digest state.
+  }
+
+  return {
+    date: dateString,
+    jobs: [],
+    isGenerated: false,
+    statusMessage: '',
+  }
+}
+
+function formatDigestText(digestJobs, dateString) {
+  const lines = [
+    'Top 10 Jobs For You - 9AM Digest',
+    `Date: ${dateString}`,
+    '',
+  ]
+
+  digestJobs.forEach((job, index) => {
+    lines.push(
+      `${index + 1}. ${job.title} | ${job.company}`,
+      `   Location: ${job.location} | Experience: ${job.experience} | Match: ${job.matchScore}%`,
+      `   Apply: ${job.applyUrl}`,
+      '',
+    )
+  })
+
+  lines.push('This digest was generated based on your preferences.')
+  return lines.join('\n')
 }
 
 function computeMatchScore(job, preferences) {
@@ -261,16 +339,16 @@ function LandingPage() {
 
 function SettingsPage({ preferences, onSave }) {
   const [form, setForm] = useState(preferences)
+  const [saveMessage, setSaveMessage] = useState(
+    hasUserPreferences(preferences) ? 'Loaded saved preferences.' : '',
+  )
 
   const locationOptions = useMemo(() => [...new Set(jobs.map((job) => job.location))], [])
-
-  useEffect(() => {
-    setForm(preferences)
-  }, [preferences])
 
   function handleSubmit(event) {
     event.preventDefault()
     onSave(form)
+    setSaveMessage('Preferences saved successfully.')
   }
 
   return (
@@ -371,6 +449,8 @@ function SettingsPage({ preferences, onSave }) {
         <button type="submit" className="action-btn primary settings-save-btn">
           Save Preferences
         </button>
+
+        {saveMessage ? <p className="status-text">{saveMessage}</p> : null}
       </form>
     </section>
   )
@@ -388,15 +468,7 @@ function DashboardPage({ savedIds, onSaveToggle, preferences }) {
 
   const locationOptions = useMemo(() => ['All', ...new Set(jobs.map((job) => job.location))], [])
 
-  const hasPreferences = useMemo(() => {
-    return (
-      preferences.roleKeywords.trim() !== '' ||
-      preferences.preferredLocations.length > 0 ||
-      preferences.preferredMode.length > 0 ||
-      preferences.experienceLevel !== '' ||
-      preferences.skills.trim() !== ''
-    )
-  }, [preferences])
+  const hasPreferences = useMemo(() => hasUserPreferences(preferences), [preferences])
 
   const scoredJobs = useMemo(() => {
     return jobs.map((job) => ({
@@ -585,11 +657,145 @@ function SavedPage({ savedIds, onSaveToggle, preferences }) {
   )
 }
 
-function DigestPage() {
+function DigestPage({ preferences }) {
+  const [digestState, setDigestState] = useState(() => loadTodayDigest())
+
+  const hasPreferences = useMemo(() => hasUserPreferences(preferences), [preferences])
+
+  const scoredJobs = useMemo(() => {
+    return jobs.map((job) => ({ ...job, matchScore: computeMatchScore(job, preferences) }))
+  }, [preferences])
+
+  const { date: digestDate, jobs: digestJobs, isGenerated, statusMessage } = digestState
+
+  function generateDigest() {
+    const dateString = todayDateString()
+    const key = digestStorageKey(dateString)
+    const existing = localStorage.getItem(key)
+
+    if (existing) {
+      try {
+        const parsed = JSON.parse(existing)
+        if (parsed && Array.isArray(parsed.jobs)) {
+          setDigestState({
+            date: parsed.date ?? dateString,
+            jobs: parsed.jobs,
+            isGenerated: true,
+            statusMessage: 'Loaded existing digest for today.',
+          })
+          return
+        }
+      } catch {
+        // Continue and regenerate if stored data is invalid.
+      }
+    }
+
+    const personalized = scoredJobs
+      .filter((job) => job.matchScore >= preferences.minMatchScore)
+      .sort((a, b) => {
+        if (b.matchScore !== a.matchScore) {
+          return b.matchScore - a.matchScore
+        }
+
+        return a.postedDaysAgo - b.postedDaysAgo
+      })
+      .slice(0, 10)
+
+    setDigestState({
+      date: dateString,
+      jobs: personalized,
+      isGenerated: true,
+      statusMessage: 'Digest generated and saved for today.',
+    })
+
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        date: dateString,
+        jobs: personalized,
+      }),
+    )
+  }
+
+  function copyDigest() {
+    const text = formatDigestText(digestJobs, digestDate)
+    navigator.clipboard.writeText(text).then(
+      () => setDigestState((prev) => ({ ...prev, statusMessage: 'Digest copied to clipboard.' })),
+      () => setDigestState((prev) => ({ ...prev, statusMessage: 'Could not copy digest. Try again.' })),
+    )
+  }
+
+  function createEmailDraft() {
+    const subject = encodeURIComponent('My 9AM Job Digest')
+    const body = encodeURIComponent(formatDigestText(digestJobs, digestDate))
+    window.location.href = `mailto:?subject=${subject}&body=${body}`
+  }
+
+  if (!hasPreferences) {
+    return (
+      <section className="panel empty-state">
+        <h1>Digest</h1>
+        <p>Set preferences to generate a personalized digest.</p>
+        <p className="demo-note">Demo Mode: Daily 9AM trigger simulated manually.</p>
+      </section>
+    )
+  }
+
   return (
-    <section className="panel empty-state">
+    <section className="panel digest-panel">
       <h1>Digest</h1>
-      <p>Your daily digest will appear here once the digest workflow is implemented.</p>
+      <div className="digest-actions">
+        <button type="button" className="action-btn primary" onClick={generateDigest}>
+          Generate Today's 9AM Digest (Simulated)
+        </button>
+        {digestJobs.length > 0 ? (
+          <>
+            <button type="button" className="action-btn secondary" onClick={copyDigest}>
+              Copy Digest to Clipboard
+            </button>
+            <button type="button" className="action-btn secondary" onClick={createEmailDraft}>
+              Create Email Draft
+            </button>
+          </>
+        ) : null}
+      </div>
+
+      <p className="demo-note">Demo Mode: Daily 9AM trigger simulated manually.</p>
+      {statusMessage ? <p className="status-text">{statusMessage}</p> : null}
+
+      {isGenerated && digestJobs.length === 0 ? (
+        <section className="empty-state-inline">
+          <p>No matching roles today. Check again tomorrow.</p>
+        </section>
+      ) : null}
+
+      {digestJobs.length > 0 ? (
+        <section className="digest-mail-card">
+          <header className="digest-header">
+            <h2>Top 10 Jobs For You - 9AM Digest</h2>
+            <p>{digestDate}</p>
+          </header>
+          <div className="digest-list">
+            {digestJobs.map((job) => (
+              <article key={job.id} className="digest-item">
+                <div>
+                  <h3>{job.title}</h3>
+                  <p>{job.company}</p>
+                  <p>{job.location}</p>
+                  <p>Experience: {job.experience}</p>
+                  <p>Match Score: {job.matchScore}%</p>
+                </div>
+                <a className="action-btn primary" href={job.applyUrl} target="_blank" rel="noreferrer noopener">
+                  Apply
+                </a>
+              </article>
+            ))}
+          </div>
+          <footer className="digest-footer">
+            <p>This digest was generated based on your preferences.</p>
+          </footer>
+        </section>
+      ) : null}
     </section>
   )
 }
@@ -638,7 +844,7 @@ export default function App() {
           path="/saved"
           element={<SavedPage savedIds={savedIds} onSaveToggle={handleSaveToggle} preferences={preferences} />}
         />
-        <Route path="/digest" element={<DigestPage />} />
+        <Route path="/digest" element={<DigestPage preferences={preferences} />} />
         <Route path="/proof" element={<ProofPage />} />
       </Routes>
     </Layout>

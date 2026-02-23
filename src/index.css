@@ -367,6 +367,64 @@ select:focus {
   width: fit-content;
 }
 
+.digest-panel {
+  align-content: start;
+}
+
+.digest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.demo-note {
+  font-size: 0.85rem;
+}
+
+.status-text {
+  color: var(--color-text);
+  font-size: 0.9rem;
+}
+
+.digest-mail-card {
+  background: #ffffff;
+  border: 1px solid #d7d1cb;
+  border-radius: var(--radius);
+  padding: var(--space-24);
+  display: grid;
+  gap: var(--space-24);
+}
+
+.digest-header {
+  border-bottom: 1px solid #e6e1db;
+  padding-bottom: var(--space-16);
+  display: grid;
+  gap: var(--space-8);
+}
+
+.digest-list {
+  display: grid;
+  gap: var(--space-16);
+}
+
+.digest-item {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-16);
+  border-bottom: 1px solid #eee8e1;
+  padding-bottom: var(--space-16);
+}
+
+.digest-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.digest-footer {
+  border-top: 1px solid #e6e1db;
+  padding-top: var(--space-16);
+}
+
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -422,5 +480,10 @@ select:focus {
 
   .filter-bar {
     grid-template-columns: 1fr;
+  }
+
+  .digest-item {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
