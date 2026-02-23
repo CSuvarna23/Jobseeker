@@ -52,6 +52,10 @@ h1 {
   font-size: clamp(40px, 6vw, 64px);
 }
 
+h2 {
+  font-size: clamp(28px, 4vw, 40px);
+}
+
 p {
   margin: 0;
   max-width: 720px;
@@ -63,7 +67,9 @@ a {
   text-decoration: none;
 }
 
-input {
+input,
+select,
+button {
   font: inherit;
 }
 
@@ -163,7 +169,8 @@ input {
   font-weight: 500;
 }
 
-input {
+input,
+select {
   width: 100%;
   border: 1px solid var(--color-text);
   border-radius: var(--radius);
@@ -173,9 +180,101 @@ input {
   transition: border-color var(--transition);
 }
 
-input:focus {
+input:focus,
+select:focus {
   outline: none;
   border-color: var(--color-accent);
+}
+
+.dashboard-panel {
+  align-content: start;
+}
+
+.filter-bar {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-16);
+}
+
+.filter-field {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.filter-field span {
+  font-size: 0.85rem;
+  color: var(--color-text);
+}
+
+.jobs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-16);
+}
+
+.job-card {
+  border: 1px solid var(--color-text);
+  border-radius: var(--radius);
+  padding: var(--space-16);
+  display: grid;
+  gap: var(--space-8);
+}
+
+.job-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-16);
+  align-items: flex-start;
+}
+
+.company-line {
+  color: var(--color-text);
+}
+
+.job-meta {
+  font-size: 0.95rem;
+}
+
+.source-badge {
+  border: 1px solid var(--color-accent);
+  color: var(--color-accent);
+  border-radius: var(--radius);
+  padding: 2px var(--space-8);
+  font-size: 0.8rem;
+}
+
+.job-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  padding-top: var(--space-8);
+}
+
+.action-btn {
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius);
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: background-color var(--transition), color var(--transition);
+}
+
+.action-btn.primary {
+  background: var(--color-accent);
+  color: var(--color-bg);
+}
+
+.action-btn.primary:hover {
+  background: var(--color-text);
+}
+
+.action-btn.secondary {
+  background: transparent;
+  color: var(--color-accent);
+}
+
+.action-btn.secondary:hover {
+  background: var(--color-accent);
+  color: var(--color-bg);
 }
 
 .empty-state {
@@ -183,9 +282,56 @@ input:focus {
   align-content: center;
 }
 
-@media (max-width: 1024px) {
-  h1 {
-    font-size: 40px;
+.empty-state-inline {
+  border: 1px solid var(--color-text);
+  border-radius: var(--radius);
+  padding: var(--space-16);
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(17, 17, 17, 0.45);
+  display: grid;
+  place-items: center;
+  padding: var(--space-24);
+}
+
+.modal-card {
+  width: min(760px, 100%);
+  background: var(--color-bg);
+  border: 1px solid var(--color-text);
+  border-radius: var(--radius);
+  padding: var(--space-24);
+  display: grid;
+  gap: var(--space-16);
+}
+
+.modal-description {
+  white-space: pre-line;
+}
+
+.skill-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.skill-tag {
+  border: 1px solid var(--color-text);
+  border-radius: var(--radius);
+  padding: 2px var(--space-8);
+  font-size: 0.85rem;
+  color: var(--color-text);
+}
+
+@media (max-width: 1100px) {
+  .filter-bar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .jobs-grid {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -193,5 +339,9 @@ input:focus {
   .app-shell {
     width: min(1080px, calc(100% - var(--space-16)));
     padding-top: var(--space-24);
+  }
+
+  .filter-bar {
+    grid-template-columns: 1fr;
   }
 }
