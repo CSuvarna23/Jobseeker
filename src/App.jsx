@@ -1,8 +1,18 @@
-﻿import { useEffect, useMemo, useState } from 'react'
+﻿import { memo, useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Route, Routes } from 'react-router-dom'
 import { jobs } from './data/jobs'
 
-const STORAGE_KEY = 'job-tracker-saved-ids'
+const SAVED_STORAGE_KEY = 'job-tracker-saved-ids'
+const PREFERENCES_STORAGE_KEY = 'jobTrackerPreferences'
+
+const defaultPreferences = {
+  roleKeywords: '',
+  preferredLocations: [],
+  preferredMode: [],
+  experienceLevel: '',
+  skills: '',
+  minMatchScore: 40,
+}
 
 const navItems = [
   { label: 'Dashboard', to: '/dashboard' },
@@ -14,7 +24,7 @@ const navItems = [
 
 function loadSavedIds() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(SAVED_STORAGE_KEY)
     if (!raw) {
       return []
     }
@@ -30,6 +40,41 @@ function loadSavedIds() {
   }
 }
 
+function loadPreferences() {
+  try {
+    const raw = localStorage.getItem(PREFERENCES_STORAGE_KEY)
+    if (!raw) {
+      return defaultPreferences
+    }
+
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') {
+      return defaultPreferences
+    }
+
+    return {
+      roleKeywords: typeof parsed.roleKeywords === 'string' ? parsed.roleKeywords : '',
+      preferredLocations: Array.isArray(parsed.preferredLocations) ? parsed.preferredLocations : [],
+      preferredMode: Array.isArray(parsed.preferredMode) ? parsed.preferredMode : [],
+      experienceLevel: typeof parsed.experienceLevel === 'string' ? parsed.experienceLevel : '',
+      skills: typeof parsed.skills === 'string' ? parsed.skills : '',
+      minMatchScore:
+        typeof parsed.minMatchScore === 'number' && parsed.minMatchScore >= 0 && parsed.minMatchScore <= 100
+          ? parsed.minMatchScore
+          : 40,
+    }
+  } catch {
+    return defaultPreferences
+  }
+}
+
+function splitCsv(value) {
+  return value
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean)
+}
+
 function postedLabel(days) {
   if (days === 0) {
     return 'Today'
@@ -42,16 +87,80 @@ function postedLabel(days) {
   return `${days} days ago`
 }
 
-function extractLpaValue(range) {
-  const matched = range.match(/(\d+)\s*–\s*(\d+)\s*LPA/)
-  if (!matched) {
-    return 0
+function extractSalaryValue(range) {
+  const lpaMatch = range.match(/(\d+)\s*–\s*(\d+)\s*LPA/i)
+  if (lpaMatch) {
+    return Number(lpaMatch[2])
   }
 
-  return Number(matched[2])
+  const monthlyMatch = range.match(/₹\s*(\d+)k\s*–\s*₹\s*(\d+)k\/month/i)
+  if (monthlyMatch) {
+    return Number(monthlyMatch[2]) / 10
+  }
+
+  return 0
 }
 
-function JobCard({ job, isSaved, onSaveToggle, onView }) {
+function computeMatchScore(job, preferences) {
+  const roleKeywords = splitCsv(preferences.roleKeywords)
+  const userSkills = splitCsv(preferences.skills)
+  const preferredLocations = new Set(preferences.preferredLocations)
+  const preferredModes = new Set(preferences.preferredMode)
+
+  let score = 0
+
+  if (roleKeywords.some((keyword) => job.title.toLowerCase().includes(keyword))) {
+    score += 25
+  }
+
+  if (roleKeywords.some((keyword) => job.description.toLowerCase().includes(keyword))) {
+    score += 15
+  }
+
+  if (preferredLocations.has(job.location)) {
+    score += 15
+  }
+
+  if (preferredModes.has(job.mode)) {
+    score += 10
+  }
+
+  if (preferences.experienceLevel && job.experience === preferences.experienceLevel) {
+    score += 10
+  }
+
+  if (job.skills.some((skill) => userSkills.includes(skill.toLowerCase()))) {
+    score += 15
+  }
+
+  if (job.postedDaysAgo <= 2) {
+    score += 5
+  }
+
+  if (job.source === 'LinkedIn') {
+    score += 5
+  }
+
+  return Math.min(100, score)
+}
+
+function scoreClass(score) {
+  if (score >= 80) {
+    return 'score-high'
+  }
+
+  if (score >= 60) {
+    return 'score-amber'
+  }
+
+  if (score >= 40) {
+    return 'score-neutral'
+  }
+
+  return 'score-low'
+}
+
+const JobCard = memo(function JobCard({ job, matchScore, isSaved, onSaveToggle, onView }) {
   return (
     <article className="job-card">
       <div className="job-head">
@@ -59,7 +168,10 @@ function JobCard({ job, isSaved, onSaveToggle, onView }) {
           <h3>{job.title}</h3>
           <p className="company-line">{job.company}</p>
         </div>
-        <span className="source-badge">{job.source}</span>
+        <div className="badge-stack">
+          <span className="source-badge">{job.source}</span>
+          <span className={`match-badge ${scoreClass(matchScore)}`}>{matchScore}% Match</span>
+        </div>
       </div>
 
       <p className="job-meta">{job.location} | {job.mode}</p>
@@ -80,7 +192,7 @@ function JobCard({ job, isSaved, onSaveToggle, onView }) {
       </div>
     </article>
   )
-}
+})
 
 function JobModal({ job, onClose }) {
   if (!job) {
@@ -147,47 +259,156 @@ function LandingPage() {
   )
 }
 
-function SettingsPage() {
+function SettingsPage({ preferences, onSave }) {
+  const [form, setForm] = useState(preferences)
+
+  const locationOptions = useMemo(() => [...new Set(jobs.map((job) => job.location))], [])
+
+  useEffect(() => {
+    setForm(preferences)
+  }, [preferences])
+
+  function handleSubmit(event) {
+    event.preventDefault()
+    onSave(form)
+  }
+
   return (
     <section className="panel">
       <h1>Settings</h1>
-      <form className="placeholder-form">
+      <form className="placeholder-form" onSubmit={handleSubmit}>
         <label htmlFor="role-keywords">
           Role keywords
-          <input id="role-keywords" type="text" placeholder="e.g. Frontend Developer, SDE" />
+          <input
+            id="role-keywords"
+            type="text"
+            value={form.roleKeywords}
+            onChange={(event) => setForm((prev) => ({ ...prev, roleKeywords: event.target.value }))}
+            placeholder="e.g. React Developer, Backend, SDE"
+          />
         </label>
+
         <label htmlFor="preferred-locations">
           Preferred locations
-          <input id="preferred-locations" type="text" placeholder="e.g. Bengaluru, Hyderabad, Remote" />
+          <select
+            id="preferred-locations"
+            multiple
+            value={form.preferredLocations}
+            onChange={(event) => {
+              const values = Array.from(event.target.selectedOptions, (option) => option.value)
+              setForm((prev) => ({ ...prev, preferredLocations: values }))
+            }}
+          >
+            {locationOptions.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
         </label>
-        <label htmlFor="mode-preference">
-          Mode (Remote/Hybrid/Onsite)
-          <input id="mode-preference" type="text" placeholder="Enter mode preference" />
-        </label>
+
+        <fieldset className="checkbox-group">
+          <legend>Preferred mode</legend>
+          {['Remote', 'Hybrid', 'Onsite'].map((mode) => (
+            <label key={mode} className="inline-check" htmlFor={`mode-${mode}`}>
+              <input
+                id={`mode-${mode}`}
+                type="checkbox"
+                checked={form.preferredMode.includes(mode)}
+                onChange={(event) => {
+                  setForm((prev) => {
+                    if (event.target.checked) {
+                      return { ...prev, preferredMode: [...prev.preferredMode, mode] }
+                    }
+
+                    return { ...prev, preferredMode: prev.preferredMode.filter((value) => value !== mode) }
+                  })
+                }}
+              />
+              <span>{mode}</span>
+            </label>
+          ))}
+        </fieldset>
+
         <label htmlFor="experience-level">
           Experience level
-          <input id="experience-level" type="text" placeholder="e.g. Fresher, 0-2 years" />
+          <select
+            id="experience-level"
+            value={form.experienceLevel}
+            onChange={(event) => setForm((prev) => ({ ...prev, experienceLevel: event.target.value }))}
+          >
+            <option value="">Select experience</option>
+            <option>Fresher</option>
+            <option>0-1</option>
+            <option>1-3</option>
+            <option>3-5</option>
+          </select>
         </label>
+
+        <label htmlFor="skills-input">
+          Skills
+          <input
+            id="skills-input"
+            type="text"
+            value={form.skills}
+            onChange={(event) => setForm((prev) => ({ ...prev, skills: event.target.value }))}
+            placeholder="e.g. React, SQL, Java"
+          />
+        </label>
+
+        <label htmlFor="min-match-score">
+          Minimum match score ({form.minMatchScore})
+          <input
+            id="min-match-score"
+            type="range"
+            min="0"
+            max="100"
+            value={form.minMatchScore}
+            onChange={(event) => setForm((prev) => ({ ...prev, minMatchScore: Number(event.target.value) }))}
+          />
+        </label>
+
+        <button type="submit" className="action-btn primary settings-save-btn">
+          Save Preferences
+        </button>
       </form>
     </section>
   )
 }
 
-function DashboardPage({ savedIds, onSaveToggle }) {
+function DashboardPage({ savedIds, onSaveToggle, preferences }) {
   const [keyword, setKeyword] = useState('')
   const [location, setLocation] = useState('All')
   const [mode, setMode] = useState('All')
   const [experience, setExperience] = useState('All')
   const [source, setSource] = useState('All')
   const [sort, setSort] = useState('Latest')
+  const [showOnlyMatches, setShowOnlyMatches] = useState(false)
   const [selectedJob, setSelectedJob] = useState(null)
 
   const locationOptions = useMemo(() => ['All', ...new Set(jobs.map((job) => job.location))], [])
 
+  const hasPreferences = useMemo(() => {
+    return (
+      preferences.roleKeywords.trim() !== '' ||
+      preferences.preferredLocations.length > 0 ||
+      preferences.preferredMode.length > 0 ||
+      preferences.experienceLevel !== '' ||
+      preferences.skills.trim() !== ''
+    )
+  }, [preferences])
+
+  const scoredJobs = useMemo(() => {
+    return jobs.map((job) => ({
+      ...job,
+      matchScore: computeMatchScore(job, preferences),
+    }))
+  }, [preferences])
+
   const filteredJobs = useMemo(() => {
     const normalizedKeyword = keyword.trim().toLowerCase()
 
-    const next = jobs.filter((job) => {
+    const next = scoredJobs.filter((job) => {
       const matchesKeyword =
         normalizedKeyword.length === 0 ||
         job.title.toLowerCase().includes(normalizedKeyword) ||
@@ -197,24 +418,38 @@ function DashboardPage({ savedIds, onSaveToggle }) {
       const matchesMode = mode === 'All' || job.mode === mode
       const matchesExperience = experience === 'All' || job.experience === experience
       const matchesSource = source === 'All' || job.source === source
+      const matchesThreshold = !showOnlyMatches || job.matchScore >= preferences.minMatchScore
 
-      return matchesKeyword && matchesLocation && matchesMode && matchesExperience && matchesSource
+      return (
+        matchesKeyword &&
+        matchesLocation &&
+        matchesMode &&
+        matchesExperience &&
+        matchesSource &&
+        matchesThreshold
+      )
     })
 
-    if (sort === 'Oldest') {
-      return [...next].sort((a, b) => b.postedDaysAgo - a.postedDaysAgo)
+    if (sort === 'Match Score') {
+      return [...next].sort((a, b) => b.matchScore - a.matchScore)
     }
 
-    if (sort === 'Salary High') {
-      return [...next].sort((a, b) => extractLpaValue(b.salaryRange) - extractLpaValue(a.salaryRange))
+    if (sort === 'Salary') {
+      return [...next].sort((a, b) => extractSalaryValue(b.salaryRange) - extractSalaryValue(a.salaryRange))
     }
 
     return [...next].sort((a, b) => a.postedDaysAgo - b.postedDaysAgo)
-  }, [keyword, location, mode, experience, source, sort])
+  }, [keyword, location, mode, experience, source, sort, showOnlyMatches, scoredJobs, preferences.minMatchScore])
 
   return (
     <section className="panel dashboard-panel">
       <h1>Dashboard</h1>
+
+      {!hasPreferences ? (
+        <section className="info-banner">
+          <p>Set your preferences to activate intelligent matching.</p>
+        </section>
+      ) : null}
 
       <section className="filter-bar" aria-label="Filters">
         <label className="filter-field" htmlFor="keyword-filter">
@@ -269,17 +504,28 @@ function DashboardPage({ savedIds, onSaveToggle }) {
           <span>Sort</span>
           <select id="sort-filter" value={sort} onChange={(event) => setSort(event.target.value)}>
             <option>Latest</option>
-            <option>Oldest</option>
-            <option>Salary High</option>
+            <option>Match Score</option>
+            <option>Salary</option>
           </select>
         </label>
       </section>
+
+      <label className="inline-check toggle-row" htmlFor="show-only-matches">
+        <input
+          id="show-only-matches"
+          type="checkbox"
+          checked={showOnlyMatches}
+          onChange={(event) => setShowOnlyMatches(event.target.checked)}
+        />
+        <span>Show only jobs above my threshold</span>
+      </label>
 
       <section className="jobs-grid">
         {filteredJobs.map((job) => (
           <JobCard
             key={job.id}
             job={job}
+            matchScore={job.matchScore}
             isSaved={savedIds.includes(job.id)}
             onSaveToggle={onSaveToggle}
             onView={setSelectedJob}
@@ -289,7 +535,7 @@ function DashboardPage({ savedIds, onSaveToggle }) {
 
       {filteredJobs.length === 0 ? (
         <section className="empty-state-inline">
-          <p>No jobs match these filters yet. Try broadening the search criteria.</p>
+          <p>No roles match your criteria. Adjust filters or lower threshold.</p>
         </section>
       ) : null}
 
@@ -298,13 +544,17 @@ function DashboardPage({ savedIds, onSaveToggle }) {
   )
 }
 
-function SavedPage({ savedIds, onSaveToggle }) {
+function SavedPage({ savedIds, onSaveToggle, preferences }) {
   const [selectedJob, setSelectedJob] = useState(null)
 
   const savedJobs = useMemo(() => {
     const savedSet = new Set(savedIds)
-    return jobs.filter((job) => savedSet.has(job.id)).sort((a, b) => a.postedDaysAgo - b.postedDaysAgo)
-  }, [savedIds])
+
+    return jobs
+      .filter((job) => savedSet.has(job.id))
+      .map((job) => ({ ...job, matchScore: computeMatchScore(job, preferences) }))
+      .sort((a, b) => a.postedDaysAgo - b.postedDaysAgo)
+  }, [savedIds, preferences])
 
   if (savedJobs.length === 0) {
     return (
@@ -323,6 +573,7 @@ function SavedPage({ savedIds, onSaveToggle }) {
           <JobCard
             key={job.id}
             job={job}
+            matchScore={job.matchScore}
             isSaved
             onSaveToggle={onSaveToggle}
             onView={setSelectedJob}
@@ -354,10 +605,15 @@ function ProofPage() {
 
 export default function App() {
   const [savedIds, setSavedIds] = useState(() => loadSavedIds())
+  const [preferences, setPreferences] = useState(() => loadPreferences())
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(savedIds))
+    localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(savedIds))
   }, [savedIds])
+
+  useEffect(() => {
+    localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences))
+  }, [preferences])
 
   function handleSaveToggle(id) {
     setSavedIds((prev) => {
@@ -373,9 +629,15 @@ export default function App() {
     <Layout>
       <Routes>
         <Route path="/" element={<LandingPage />} />
-        <Route path="/dashboard" element={<DashboardPage savedIds={savedIds} onSaveToggle={handleSaveToggle} />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/saved" element={<SavedPage savedIds={savedIds} onSaveToggle={handleSaveToggle} />} />
+        <Route
+          path="/dashboard"
+          element={<DashboardPage savedIds={savedIds} onSaveToggle={handleSaveToggle} preferences={preferences} />}
+        />
+        <Route path="/settings" element={<SettingsPage preferences={preferences} onSave={setPreferences} />} />
+        <Route
+          path="/saved"
+          element={<SavedPage savedIds={savedIds} onSaveToggle={handleSaveToggle} preferences={preferences} />}
+        />
         <Route path="/digest" element={<DigestPage />} />
         <Route path="/proof" element={<ProofPage />} />
       </Routes>

@@ -169,6 +169,41 @@ button {
   font-weight: 500;
 }
 
+.placeholder-form select[multiple] {
+  min-height: 120px;
+}
+
+.checkbox-group {
+  border: 1px solid var(--color-text);
+  border-radius: var(--radius);
+  margin: 0;
+  padding: var(--space-16);
+  display: grid;
+  gap: var(--space-8);
+}
+
+.checkbox-group legend {
+  padding: 0 var(--space-8);
+  font-weight: 500;
+}
+
+.inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--color-text);
+}
+
+.inline-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.settings-save-btn {
+  width: fit-content;
+}
+
 input,
 select {
   width: 100%;
@@ -227,6 +262,12 @@ select:focus {
   align-items: flex-start;
 }
 
+.badge-stack {
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+}
+
 .company-line {
   color: var(--color-text);
 }
@@ -241,6 +282,33 @@ select:focus {
   border-radius: var(--radius);
   padding: 2px var(--space-8);
   font-size: 0.8rem;
+}
+
+.match-badge {
+  border-radius: var(--radius);
+  padding: 2px var(--space-8);
+  font-size: 0.8rem;
+  border: 1px solid var(--color-text);
+}
+
+.score-high {
+  color: #2c6e49;
+  border-color: #2c6e49;
+}
+
+.score-amber {
+  color: #9a6a1d;
+  border-color: #9a6a1d;
+}
+
+.score-neutral {
+  color: #4f4f4f;
+  border-color: #4f4f4f;
+}
+
+.score-low {
+  color: #8f8f8f;
+  border-color: #8f8f8f;
 }
 
 .job-actions {
@@ -286,6 +354,17 @@ select:focus {
   border: 1px solid var(--color-text);
   border-radius: var(--radius);
   padding: var(--space-16);
+}
+
+.info-banner {
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius);
+  padding: var(--space-16);
+  background: #f8eeee;
+}
+
+.toggle-row {
+  width: fit-content;
 }
 
 .modal-overlay {
