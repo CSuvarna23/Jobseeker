@@ -6,6 +6,7 @@ const SAVED_STORAGE_KEY = 'job-tracker-saved-ids'
 const PREFERENCES_STORAGE_KEY = 'jobTrackerPreferences'
 const STATUS_STORAGE_KEY = 'jobTrackerStatus'
 const STATUS_UPDATES_STORAGE_KEY = 'jobTrackerStatusUpdates'
+const TEST_CHECKLIST_STORAGE_KEY = 'jobTrackerTestChecklist'
 
 const defaultPreferences = {
   roleKeywords: '',
@@ -25,6 +26,59 @@ const navItems = [
 ]
 
 const statusOptions = ['Not Applied', 'Applied', 'Rejected', 'Selected']
+
+const testChecklistItems = [
+  {
+    id: 'preferences_persist',
+    label: 'Preferences persist after refresh',
+    howToTest: 'Save settings, refresh /settings, and confirm values stay prefilled.',
+  },
+  {
+    id: 'match_score',
+    label: 'Match score calculates correctly',
+    howToTest: 'Change preferences and confirm job match badges change deterministically.',
+  },
+  {
+    id: 'toggle_matches',
+    label: '"Show only matches" toggle works',
+    howToTest: 'Enable toggle and verify only jobs above threshold remain.',
+  },
+  {
+    id: 'save_job_persist',
+    label: 'Save job persists after refresh',
+    howToTest: 'Save a job, refresh, and verify it appears in /saved.',
+  },
+  {
+    id: 'apply_new_tab',
+    label: 'Apply opens in new tab',
+    howToTest: 'Click Apply and confirm dashboard tab remains open.',
+  },
+  {
+    id: 'status_persist',
+    label: 'Status update persists after refresh',
+    howToTest: 'Set status to Applied, refresh, and verify badge remains.',
+  },
+  {
+    id: 'status_filter',
+    label: 'Status filter works correctly',
+    howToTest: 'Filter by Rejected and verify only rejected jobs show.',
+  },
+  {
+    id: 'digest_top10',
+    label: 'Digest generates top 10 by score',
+    howToTest: 'Generate digest and verify ordered list length is at most 10.',
+  },
+  {
+    id: 'digest_persist_day',
+    label: 'Digest persists for the day',
+    howToTest: 'Generate digest, refresh, and confirm same digest is loaded.',
+  },
+  {
+    id: 'no_console_errors',
+    label: 'No console errors on main pages',
+    howToTest: 'Open browser console and navigate dashboard/settings/digest.',
+  },
+]
 
 function loadSavedIds() {
   try {
@@ -105,6 +159,28 @@ function loadStatusUpdates() {
     return parsed
   } catch {
     return []
+  }
+}
+
+function loadTestChecklist() {
+  try {
+    const raw = localStorage.getItem(TEST_CHECKLIST_STORAGE_KEY)
+    const defaults = Object.fromEntries(testChecklistItems.map((item) => [item.id, false]))
+    if (!raw) {
+      return defaults
+    }
+
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') {
+      return defaults
+    }
+
+    return {
+      ...defaults,
+      ...parsed,
+    }
+  } catch {
+    return Object.fromEntries(testChecklistItems.map((item) => [item.id, false]))
   }
 }
 
@@ -939,6 +1015,66 @@ function ProofPage() {
     <section className="panel empty-state">
       <h1>Proof</h1>
       <p>Placeholder for artifact collection.</p>
+      <p>
+        QA checklist: <Link to="/jt/07-test">/jt/07-test</Link>
+      </p>
+    </section>
+  )
+}
+
+function TestChecklistPage({ checklistStatus, onToggle, onReset }) {
+  const testsPassed = useMemo(() => {
+    return testChecklistItems.filter((item) => checklistStatus[item.id]).length
+  }, [checklistStatus])
+
+  return (
+    <section className="panel">
+      <h1>Built-In Test Checklist</h1>
+      <p className="summary-text">Tests Passed: {testsPassed} / {testChecklistItems.length}</p>
+      {testsPassed < testChecklistItems.length ? (
+        <p className="warning-text">Resolve all issues before shipping.</p>
+      ) : null}
+
+      <div className="checklist-wrap">
+        {testChecklistItems.map((item) => (
+          <label key={item.id} className="checklist-item" htmlFor={item.id}>
+            <span className="checklist-left">
+              <input
+                id={item.id}
+                type="checkbox"
+                checked={Boolean(checklistStatus[item.id])}
+                onChange={(event) => onToggle(item.id, event.target.checked)}
+              />
+              <span>{item.label}</span>
+            </span>
+            <span className="tooltip" title={item.howToTest} aria-label={item.howToTest}>
+              How to test
+            </span>
+          </label>
+        ))}
+      </div>
+
+      <button type="button" className="action-btn secondary settings-save-btn" onClick={onReset}>
+        Reset Test Status
+      </button>
+    </section>
+  )
+}
+
+function ShipPage({ allTestsPassed }) {
+  if (!allTestsPassed) {
+    return (
+      <section className="panel empty-state">
+        <h1>Shipping Locked</h1>
+        <p>Complete all checklist tests at /jt/07-test before shipping.</p>
+      </section>
+    )
+  }
+
+  return (
+    <section className="panel empty-state">
+      <h1>Ship Ready</h1>
+      <p>All checklist items are complete. /jt/08-ship is now unlocked.</p>
     </section>
   )
 }
@@ -948,6 +1084,7 @@ export default function App() {
   const [preferences, setPreferences] = useState(() => loadPreferences())
   const [jobStatusMap, setJobStatusMap] = useState(() => loadStatusMap())
   const [statusUpdates, setStatusUpdates] = useState(() => loadStatusUpdates())
+  const [testChecklistStatus, setTestChecklistStatus] = useState(() => loadTestChecklist())
   const [toastMessage, setToastMessage] = useState('')
 
   useEffect(() => {
@@ -965,6 +1102,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STATUS_UPDATES_STORAGE_KEY, JSON.stringify(statusUpdates))
   }, [statusUpdates])
+
+  useEffect(() => {
+    localStorage.setItem(TEST_CHECKLIST_STORAGE_KEY, JSON.stringify(testChecklistStatus))
+  }, [testChecklistStatus])
 
   useEffect(() => {
     if (!toastMessage) {
@@ -1010,6 +1151,21 @@ export default function App() {
     }
   }
 
+  function handleChecklistToggle(itemId, checked) {
+    setTestChecklistStatus((prev) => ({
+      ...prev,
+      [itemId]: checked,
+    }))
+  }
+
+  function handleChecklistReset() {
+    setTestChecklistStatus(Object.fromEntries(testChecklistItems.map((item) => [item.id, false])))
+  }
+
+  const allTestsPassed = useMemo(() => {
+    return testChecklistItems.every((item) => Boolean(testChecklistStatus[item.id]))
+  }, [testChecklistStatus])
+
   return (
     <Layout>
       <Routes>
@@ -1041,6 +1197,17 @@ export default function App() {
         />
         <Route path="/digest" element={<DigestPage preferences={preferences} statusUpdates={statusUpdates} />} />
         <Route path="/proof" element={<ProofPage />} />
+        <Route
+          path="/jt/07-test"
+          element={
+            <TestChecklistPage
+              checklistStatus={testChecklistStatus}
+              onToggle={handleChecklistToggle}
+              onReset={handleChecklistReset}
+            />
+          }
+        />
+        <Route path="/jt/08-ship" element={<ShipPage allTestsPassed={allTestsPassed} />} />
       </Routes>
       {toastMessage ? <div className="toast">{toastMessage}</div> : null}
     </Layout>
