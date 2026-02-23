@@ -7,6 +7,7 @@ const PREFERENCES_STORAGE_KEY = 'jobTrackerPreferences'
 const STATUS_STORAGE_KEY = 'jobTrackerStatus'
 const STATUS_UPDATES_STORAGE_KEY = 'jobTrackerStatusUpdates'
 const TEST_CHECKLIST_STORAGE_KEY = 'jobTrackerTestChecklist'
+const PROOF_STORAGE_KEY = 'jobTrackerProofLinks'
 
 const defaultPreferences = {
   roleKeywords: '',
@@ -26,6 +27,16 @@ const navItems = [
 ]
 
 const statusOptions = ['Not Applied', 'Applied', 'Rejected', 'Selected']
+const stepSummary = [
+  'Step 1: Design System',
+  'Step 2: App Skeleton',
+  'Step 3: Data Engine',
+  'Step 4: Preferences & Matching',
+  'Step 5: Digest Engine',
+  'Step 6: Status Tracking',
+  'Step 7: Test Checklist',
+  'Step 8: Proof & Submission',
+]
 
 const testChecklistItems = [
   {
@@ -184,6 +195,38 @@ function loadTestChecklist() {
   }
 }
 
+function loadProofLinks() {
+  try {
+    const raw = localStorage.getItem(PROOF_STORAGE_KEY)
+    const defaults = {
+      lovableLink: '',
+      githubLink: '',
+      deployedLink: '',
+    }
+
+    if (!raw) {
+      return defaults
+    }
+
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') {
+      return defaults
+    }
+
+    return {
+      lovableLink: typeof parsed.lovableLink === 'string' ? parsed.lovableLink : '',
+      githubLink: typeof parsed.githubLink === 'string' ? parsed.githubLink : '',
+      deployedLink: typeof parsed.deployedLink === 'string' ? parsed.deployedLink : '',
+    }
+  } catch {
+    return {
+      lovableLink: '',
+      githubLink: '',
+      deployedLink: '',
+    }
+  }
+}
+
 function splitCsv(value) {
   return value
     .split(',')
@@ -297,6 +340,15 @@ function formatDigestText(digestJobs, dateString) {
 
   lines.push('This digest was generated based on your preferences.')
   return lines.join('\n')
+}
+
+function isValidUrl(value) {
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
 }
 
 function computeMatchScore(job, preferences) {
@@ -1018,6 +1070,9 @@ function ProofPage() {
       <p>
         QA checklist: <Link to="/jt/07-test">/jt/07-test</Link>
       </p>
+      <p>
+        Final proof: <Link to="/jt/proof">/jt/proof</Link>
+      </p>
     </section>
   )
 }
@@ -1079,12 +1134,148 @@ function ShipPage({ allTestsPassed }) {
   )
 }
 
+function FinalProofPage({ allTestsPassed, proofLinks, onProofChange }) {
+  const [copyMessage, setCopyMessage] = useState('')
+
+  const linkValidity = useMemo(() => {
+    return {
+      lovableLink: isValidUrl(proofLinks.lovableLink),
+      githubLink: isValidUrl(proofLinks.githubLink),
+      deployedLink: isValidUrl(proofLinks.deployedLink),
+    }
+  }, [proofLinks])
+
+  const hasAllLinks = linkValidity.lovableLink && linkValidity.githubLink && linkValidity.deployedLink
+  const isShipped = hasAllLinks && allTestsPassed
+
+  const shipStatus = useMemo(() => {
+    if (isShipped) {
+      return 'Shipped'
+    }
+
+    if (proofLinks.lovableLink || proofLinks.githubLink || proofLinks.deployedLink || allTestsPassed) {
+      return 'In Progress'
+    }
+
+    return 'Not Started'
+  }, [isShipped, proofLinks, allTestsPassed])
+
+  const submissionText = useMemo(() => {
+    return [
+      'Job Notification Tracker - Final Submission',
+      '',
+      'Lovable Project:',
+      proofLinks.lovableLink,
+      '',
+      'GitHub Repository:',
+      proofLinks.githubLink,
+      '',
+      'Live Deployment:',
+      proofLinks.deployedLink,
+      '',
+      'Core Features:',
+      '- Intelligent match scoring',
+      '- Daily digest simulation',
+      '- Status tracking',
+      '- Test checklist enforced',
+    ].join('\n')
+  }, [proofLinks])
+
+  function handleCopySubmission() {
+    navigator.clipboard.writeText(submissionText).then(
+      () => setCopyMessage('Final submission copied.'),
+      () => setCopyMessage('Could not copy submission text.'),
+    )
+  }
+
+  return (
+    <section className="panel">
+      <h1>Project 1 - Job Notification Tracker</h1>
+      <div className="ship-badge-wrap">
+        <span className={`ship-badge ship-${shipStatus.toLowerCase().replace(' ', '-')}`}>{shipStatus}</span>
+      </div>
+
+      <section className="proof-section">
+        <h2>Step Completion Summary</h2>
+        <div className="step-list">
+          {stepSummary.map((step, index) => {
+            const completed = index < 7 ? true : isShipped
+            return (
+              <div key={step} className="step-item">
+                <span>{step}</span>
+                <span className={completed ? 'step-complete' : 'step-pending'}>
+                  {completed ? 'Completed' : 'Pending'}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+
+      <section className="proof-section">
+        <h2>Artifact Collection Inputs</h2>
+        <label htmlFor="lovable-link">
+          Lovable Project Link
+          <input
+            id="lovable-link"
+            type="url"
+            value={proofLinks.lovableLink}
+            onChange={(event) => onProofChange('lovableLink', event.target.value)}
+            placeholder="https://..."
+          />
+          {proofLinks.lovableLink && !linkValidity.lovableLink ? (
+            <span className="validation-error">Enter a valid URL.</span>
+          ) : null}
+        </label>
+
+        <label htmlFor="github-link">
+          GitHub Repository Link
+          <input
+            id="github-link"
+            type="url"
+            value={proofLinks.githubLink}
+            onChange={(event) => onProofChange('githubLink', event.target.value)}
+            placeholder="https://github.com/..."
+          />
+          {proofLinks.githubLink && !linkValidity.githubLink ? (
+            <span className="validation-error">Enter a valid URL.</span>
+          ) : null}
+        </label>
+
+        <label htmlFor="deployed-link">
+          Deployed URL (Vercel or equivalent)
+          <input
+            id="deployed-link"
+            type="url"
+            value={proofLinks.deployedLink}
+            onChange={(event) => onProofChange('deployedLink', event.target.value)}
+            placeholder="https://..."
+          />
+          {proofLinks.deployedLink && !linkValidity.deployedLink ? (
+            <span className="validation-error">Enter a valid URL.</span>
+          ) : null}
+        </label>
+      </section>
+
+      <div className="digest-actions">
+        <button type="button" className="action-btn primary" onClick={handleCopySubmission}>
+          Copy Final Submission
+        </button>
+      </div>
+      {copyMessage ? <p className="status-text">{copyMessage}</p> : null}
+
+      {isShipped ? <p className="ship-confirmation">Project 1 Shipped Successfully.</p> : null}
+    </section>
+  )
+}
+
 export default function App() {
   const [savedIds, setSavedIds] = useState(() => loadSavedIds())
   const [preferences, setPreferences] = useState(() => loadPreferences())
   const [jobStatusMap, setJobStatusMap] = useState(() => loadStatusMap())
   const [statusUpdates, setStatusUpdates] = useState(() => loadStatusUpdates())
   const [testChecklistStatus, setTestChecklistStatus] = useState(() => loadTestChecklist())
+  const [proofLinks, setProofLinks] = useState(() => loadProofLinks())
   const [toastMessage, setToastMessage] = useState('')
 
   useEffect(() => {
@@ -1106,6 +1297,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(TEST_CHECKLIST_STORAGE_KEY, JSON.stringify(testChecklistStatus))
   }, [testChecklistStatus])
+
+  useEffect(() => {
+    localStorage.setItem(PROOF_STORAGE_KEY, JSON.stringify(proofLinks))
+  }, [proofLinks])
 
   useEffect(() => {
     if (!toastMessage) {
@@ -1162,6 +1357,13 @@ export default function App() {
     setTestChecklistStatus(Object.fromEntries(testChecklistItems.map((item) => [item.id, false])))
   }
 
+  function handleProofChange(field, value) {
+    setProofLinks((prev) => ({
+      ...prev,
+      [field]: value,
+    }))
+  }
+
   const allTestsPassed = useMemo(() => {
     return testChecklistItems.every((item) => Boolean(testChecklistStatus[item.id]))
   }, [testChecklistStatus])
@@ -1208,6 +1410,16 @@ export default function App() {
           }
         />
         <Route path="/jt/08-ship" element={<ShipPage allTestsPassed={allTestsPassed} />} />
+        <Route
+          path="/jt/proof"
+          element={
+            <FinalProofPage
+              allTestsPassed={allTestsPassed}
+              proofLinks={proofLinks}
+              onProofChange={handleProofChange}
+            />
+          }
+        />
       </Routes>
       {toastMessage ? <div className="toast">{toastMessage}</div> : null}
     </Layout>

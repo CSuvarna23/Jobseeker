@@ -551,6 +551,71 @@ select:focus {
   white-space: nowrap;
 }
 
+.proof-section {
+  display: grid;
+  gap: var(--space-16);
+}
+
+.proof-section label {
+  display: grid;
+  gap: var(--space-8);
+  font-weight: 500;
+}
+
+.step-list {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.step-item {
+  border: 1px solid var(--color-text);
+  border-radius: var(--radius);
+  padding: var(--space-16);
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+
+.step-complete {
+  color: #2f6a3a;
+}
+
+.step-pending {
+  color: #8b1a1a;
+}
+
+.ship-badge-wrap {
+  width: fit-content;
+}
+
+.ship-badge {
+  border: 1px solid var(--color-text);
+  border-radius: var(--radius);
+  padding: 4px 10px;
+  font-size: 0.85rem;
+}
+
+.ship-not-started {
+  color: #6a6a6a;
+}
+
+.ship-in-progress {
+  color: #8b0000;
+}
+
+.ship-shipped {
+  color: #2f6a3a;
+}
+
+.validation-error {
+  color: #8b1a1a;
+  font-size: 0.85rem;
+}
+
+.ship-confirmation {
+  color: #2f6a3a;
+}
+
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -614,6 +679,11 @@ select:focus {
   }
 
   .checklist-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .step-item {
     flex-direction: column;
     align-items: flex-start;
   }
